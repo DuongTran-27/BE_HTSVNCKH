@@ -67,7 +67,7 @@ export const DEFAULT_ROUND_CONFIG = Object.freeze({
   minSummaryWords: 100,
   minKeywords: 3,
   maxKeywords: 5,
-  maxFileSizeMB: 10,
+  maxFileSizeMB: 50,
   allowedFileTypes: ['pdf', 'docx', 'pptx', 'xlsx'],
   similarity: { titleReview: 0.5, titleHigh: 0.7, contentReview: 0.35, contentHigh: 0.55, minJustificationWords: 50 },
   // GĐ7 §2.4 (CAU_HOI #13): hội đồng không bắt buộc; quy đổi điểm bảo vệ → kết quả (pass cố định 5)
@@ -88,6 +88,7 @@ export const DOCUMENT_FILE_TYPES = Object.freeze({
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 });
 export const DOWNLOAD_URL_TTL_SECONDS = 300;
+// Trần cứng cho upload multipart qua RAM server (multer); upload trực tiếp lên Supabase Storage theo maxFileSizeMB của đợt (tối đa 50 MB).
 export const UPLOAD_HARD_MAX_BYTES = 10 * 1024 * 1024;
 
 // Thông báo trong web FR13 (API_GD45 §8.3)

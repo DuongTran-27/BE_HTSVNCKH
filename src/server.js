@@ -7,7 +7,7 @@ import { createRoundRepo } from './modules/rounds/prismaRepo.js';
 import { createAccountRepo } from './modules/accounts/prismaRepo.js';
 import { createTopicRepo } from './modules/topics/prismaRepo.js';
 import { passwordHasher } from './lib/password.js';
-import { createCloudinaryStorage, createMemoryStorage } from './lib/storage.js';
+import { createCloudinaryStorage, createSupabaseStorage, createMemoryStorage } from './lib/storage.js';
 import { createLogger } from './lib/logger.js';
 import { missingGoogleEnv, missingSmtpEnv } from './config/env.js';
 import { setEmailOutbox } from './modules/notifications/notify.js';
@@ -17,13 +17,20 @@ const env = loadEnv();
 const logger = createLogger(env); // redact header bí mật: lib/logger.js
 if (env.NODE_ENV === 'production' && !env.CRON_SECRET) logger.warn('Chưa có CRON_SECRET: endpoint nhắc hạn /api/cron/reminders bị tắt');
 
-// Có CLOUDINARY_URL (SDK tự đọc) thì dùng Cloudinary thật; dev/test không có thì dùng kho giả trong bộ nhớ (production bắt buộc có: env.js)
+// Ưu tiên Supabase Storage (hỗ trợ upload thẳng tới 50 MB, bỏ qua giới hạn 4.5 MB của Vercel); dự phòng Cloudinary; dev/test dùng kho giả trong bộ nhớ.
 let storage;
-if (env.CLOUDINARY_URL) {
+if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+  storage = createSupabaseStorage({
+    url: env.SUPABASE_URL,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+    bucket: env.SUPABASE_STORAGE_BUCKET || 'nckh-documents',
+  });
+  logger.info({ bucket: env.SUPABASE_STORAGE_BUCKET || 'nckh-documents' }, 'Dùng Supabase Storage làm kho lưu trữ file');
+} else if (env.CLOUDINARY_URL) {
   const { v2: cloudinary } = await import('cloudinary');
   storage = createCloudinaryStorage({ cloudinary });
 } else {
-  logger.warn('Chưa có CLOUDINARY_URL: dùng kho file giả trong bộ nhớ (chỉ dành cho phát triển)');
+  logger.warn('Chưa có SUPABASE_URL/CLOUDINARY_URL: dùng kho file giả trong bộ nhớ (chỉ dành cho phát triển)');
   storage = createMemoryStorage();
 }
 

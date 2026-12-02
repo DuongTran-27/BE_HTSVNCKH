@@ -1,8 +1,9 @@
 // Tài liệu FR11/FR24 (API_GD45 §5). Không gọi kho file bên trong transaction có khóa (§1.3).
 import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import { effectiveRoundConfig, DOCUMENT_FILE_TYPES, DOCUMENT_MAX_VERSIONS, DOWNLOAD_URL_TTL_SECONDS } from '@nckh/shared';
-import { AppError, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { extOf, sanitizeFileName, unsupported } from '../../lib/upload.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { extOf, headMatches, sanitizeFileName, unsupported } from '../../lib/upload.js';
 import { relations, canReadExecution, versionReader } from '../topics/service.js';
 import { topicName } from '../notifications/notify.js';
 
@@ -17,7 +18,7 @@ export const presentDocument = (d, isLatest) => ({
   feedbackCount: d._count?.feedbacks ?? 0,
 });
 
-export const createDocumentService = ({ repo, storage, folder, now = () => new Date(), logger }) => {
+export const createDocumentService = ({ repo, storage, folder, uploadSecret, now = () => new Date(), logger }) => {
   const loadTopic = async (topicId) => {
     const t = await repo.findExecTopic(topicId);
     if (!t) throw notFound();
@@ -97,13 +98,83 @@ export const createDocumentService = ({ repo, storage, folder, now = () => new D
         throw storageDown();
       }
       if (!r || r.public_id !== publicId || r.type !== 'authenticated' || r.resource_type !== 'raw' || r.bytes !== file.buffer.length) {
-        logger?.warn({ publicId }, 'Không xác minh được bản tải lên');
+        logger?.warn({ publicId, got: r && { public_id: r.public_id, type: r.type, resource_type: r.resource_type, bytes: r.bytes }, expectedBytes: file.buffer.length }, 'Không xác minh được bản tải lên');
         await cleanup();
         throw storageDown();
       }
       try {
         return await commit(user, topicId, fields, {
           kind: 'FILE', fileName: sanitizeFileName(file.originalname, ext), mimeType: DOCUMENT_FILE_TYPES[ext], sizeBytes: file.size, publicId,
+        }, 'DOCUMENT_UPLOAD', ip);
+      } catch (e) {
+        await cleanup();
+        throw e;
+      }
+    },
+
+    // Bước 1 upload trực tiếp (Supabase Storage, tới 50 MB, không đi qua giới hạn 4.5 MB của Vercel)
+    async requestUploadUrl(user, topicId, body) {
+      const { t, cfg } = await precheck(user, topicId);
+      const ext = extOf(body.fileName);
+      if (!cfg.allowedFileTypes.includes(ext)) throw unsupported();
+      const maxBytes = cfg.maxFileSizeMB * 1048576;
+      if (body.sizeBytes > maxBytes) throw new AppError(413, 'PAYLOAD_TOO_LARGE', 'File vượt quá dung lượng cho phép');
+      assertStage(t.status, body.stage);
+      if (body.milestoneId) assertMilestone(await repo.findMilestoneBrief(body.milestoneId), topicId);
+      if (!storage?.createSignedUploadUrl || !uploadSecret) return { direct: false };
+
+      const publicId = `${folder}/topics/${topicId}/${randomUUID()}.${ext}`;
+      let signed;
+      try {
+        signed = await storage.createSignedUploadUrl(publicId);
+      } catch (e) {
+        logger?.warn({ err: e?.message }, 'Tạo link tải lên kho file lỗi');
+        throw storageDown();
+      }
+      const uploadToken = jwt.sign(
+        {
+          purpose: 'doc_upload', sub: user.id, topicId, publicId, stage: body.stage,
+          milestoneId: body.milestoneId ?? null, fileName: sanitizeFileName(body.fileName, ext), ext, maxBytes,
+        },
+        uploadSecret,
+        { expiresIn: 600 },
+      );
+      return { direct: true, uploadUrl: signed.uploadUrl, uploadToken };
+    },
+
+    // Bước 2 upload trực tiếp: xác minh token + kiểm file thực tế trên kho lưu trữ (kích thước + magic bytes) → ghi DB
+    async confirmUpload(user, topicId, { uploadToken }, ip) {
+      if (!storage?.verifyUploaded || !uploadSecret) throw badRequest('VALIDATION_ERROR', 'Kho lưu trữ không hỗ trợ xác nhận tải lên trực tiếp');
+      let p;
+      try {
+        p = jwt.verify(uploadToken, uploadSecret);
+      } catch {
+        throw badRequest('VALIDATION_ERROR', 'Mã xác nhận tải lên không hợp lệ hoặc đã hết hạn');
+      }
+      if (!p || p.purpose !== 'doc_upload' || p.sub !== user.id || p.topicId !== topicId) {
+        throw badRequest('VALIDATION_ERROR', 'Mã xác nhận tải lên không hợp lệ');
+      }
+      await precheck(user, topicId);
+      let meta;
+      try {
+        meta = await storage.verifyUploaded(p.publicId);
+      } catch (e) {
+        logger?.warn({ err: e?.message }, 'Xác minh file tải lên lỗi');
+        throw storageDown();
+      }
+      if (!meta || meta.bytes <= 0) throw badRequest('VALIDATION_ERROR', 'Chưa nhận được file trên kho lưu trữ, vui lòng thử lại');
+      const cleanup = () => Promise.resolve(storage.destroy(p.publicId)).catch(() => {});
+      if (meta.bytes > p.maxBytes) {
+        await cleanup();
+        throw new AppError(413, 'PAYLOAD_TOO_LARGE', 'File vượt quá dung lượng cho phép');
+      }
+      if (!headMatches(p.ext, meta.head)) {
+        await cleanup();
+        throw unsupported();
+      }
+      try {
+        return await commit(user, topicId, { stage: p.stage, milestoneId: p.milestoneId ?? undefined }, {
+          kind: 'FILE', fileName: p.fileName, mimeType: DOCUMENT_FILE_TYPES[p.ext], sizeBytes: meta.bytes, publicId: p.publicId,
         }, 'DOCUMENT_UPLOAD', ip);
       } catch (e) {
         await cleanup();
@@ -132,7 +203,7 @@ export const createDocumentService = ({ repo, storage, folder, now = () => new D
       const items = rows
         .map((d) => ({ ...presentDocument(d, d.version === max.get(key(d))), ...(!full && { feedbackCount: null }) })) // người đã rời: không lộ nhận xét
         .filter((d) => (!q.stage || d.stage === q.stage) && (q.latestOnly !== 'true' || d.isLatest)); // isLatest tính trên cả chuỗi trước khi lọc stage
-      return { items };
+      return { items, ...(storage?.createSignedUploadUrl && { directUpload: true }) };
     },
 
     async downloadUrl(user, id, ip) {
@@ -144,7 +215,7 @@ export const createDocumentService = ({ repo, storage, folder, now = () => new D
       const expiresAt = new Date(now().getTime() + DOWNLOAD_URL_TTL_SECONDS * 1000);
       let url;
       try {
-        url = await storage.signedDownloadUrl(d.publicId, { expiresAt, attachment: true });
+        url = await storage.signedDownloadUrl(d.publicId, { expiresAt, attachment: true, fileName: d.fileName });
       } catch (e) {
         logger?.warn({ err: e?.message }, 'Không ký được link tải');
         throw storageDown();

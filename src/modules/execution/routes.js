@@ -1,4 +1,4 @@
-import { milestoneCreateSchema, milestoneUpdateSchema, milestoneDueChangeSchema, milestoneReopenSchema, progressCreateSchema, progressUpdateSchema, paginationQuery, idSchema, documentUploadFieldsSchema, documentLinkSchema, documentListQuerySchema, emptyBodySchema, documentFeedbackSchema, progressFeedbackSchema, feedbackListQuerySchema, finalResultSchema, resultCorrectionSchema } from '@nckh/shared';
+import { milestoneCreateSchema, milestoneUpdateSchema, milestoneDueChangeSchema, milestoneReopenSchema, progressCreateSchema, progressUpdateSchema, paginationQuery, idSchema, documentUploadFieldsSchema, documentUploadUrlSchema, documentConfirmSchema, documentLinkSchema, documentListQuerySchema, emptyBodySchema, documentFeedbackSchema, progressFeedbackSchema, feedbackListQuerySchema, finalResultSchema, resultCorrectionSchema } from '@nckh/shared';
 import { requireRole } from '../../middlewares/auth.js';
 import { validate } from '../../middlewares/validate.js';
 import { notFound, badRequest } from '../../lib/errors.js';
@@ -61,8 +61,8 @@ export const progressRouter = ({ repo, guard }) => {
 const uploadLimiter = () => createLimiter({ windowMs: 15 * 60e3, limit: 20, keyBy: 'user' });
 const student = requireRole('STUDENT');
 
-export const mountTopicDocumentRoutes = (r, { repo, storage, folder, now, logger }) => {
-  const svc = createDocumentService({ repo, storage, folder, now, logger });
+export const mountTopicDocumentRoutes = (r, { repo, storage, folder, uploadSecret, now, logger }) => {
+  const svc = createDocumentService({ repo, storage, folder, uploadSecret, now, logger });
   const limiter = uploadLimiter(); // chung bộ đếm cho upload và link
   const precheck = async (req, _res, next) => {
     try {
@@ -82,6 +82,10 @@ export const mountTopicDocumentRoutes = (r, { repo, storage, folder, now, logger
   r.get('/:id/documents', roles, validate(documentListQuerySchema, 'query'), async (req, res) => res.json(await svc.list(req.user, req.params.id, req.validated)));
   r.post('/:id/documents', student, limiter, precheck, documentUpload, checkContent, validate(documentUploadFieldsSchema), async (req, res) =>
     res.status(201).json(await svc.upload(req.user, req.params.id, { file: req.file, fields: req.body }, req.topicCfg, req.ip)));
+  r.post('/:id/documents/upload-url', student, limiter, validate(documentUploadUrlSchema), async (req, res) =>
+    res.json(await svc.requestUploadUrl(req.user, req.params.id, req.body)));
+  r.post('/:id/documents/confirm', student, validate(documentConfirmSchema), async (req, res) =>
+    res.status(201).json(await svc.confirmUpload(req.user, req.params.id, req.body, req.ip)));
   r.post('/:id/documents/links', student, limiter, precheckLink, validate(documentLinkSchema), async (req, res) =>
     res.status(201).json(await svc.addLink(req.user, req.params.id, req.body, req.ip)));
 };

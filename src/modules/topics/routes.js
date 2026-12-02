@@ -19,7 +19,7 @@ import { createDefenseService, DEFENSE_ACTIONS } from './defenseService.js';
 import { mountTopicMilestoneRoutes, mountTopicProgressRoutes, mountTopicDocumentRoutes, mountTopicFeedbackRoutes } from '../execution/routes.js';
 
 // Đã đứng sau requireAuth + requirePasswordChanged. ADMIN bị 403 ở requireRole (FR25); quyền theo quan hệ ở service.
-export const topicsRouter = ({ repo, now, guard, logger, storage, folder, mountExtra }) => {
+export const topicsRouter = ({ repo, now, guard, logger, storage, folder, uploadSecret, mountExtra }) => {
   const svc = createTopicService({ repo, now });
   const advisor = createAdvisorService({ repo, now, getTopic: svc.get });
   const review = createReviewService({ repo, now, getTopic: svc.get, logger });
@@ -86,7 +86,7 @@ export const topicsRouter = ({ repo, now, guard, logger, storage, folder, mountE
   });
   mountTopicMilestoneRoutes(r, { repo, now });
   mountTopicProgressRoutes(r, { repo });
-  mountTopicDocumentRoutes(r, { repo, storage, folder, now, logger });
+  mountTopicDocumentRoutes(r, { repo, storage, folder, uploadSecret, now, logger });
   mountTopicFeedbackRoutes(r, { repo, now });
   mountExtra?.(r); // GĐ6: yêu cầu thay đổi, quyền đọc GV cũ (changeRequests/routes.js)
   return r;

@@ -78,7 +78,7 @@ describe('schema đợt', () => {
       validateRoundFields({ ...base, config: { similarity: { titleReview: 0.9 } } })['config.similarity.titleReview'],
     ).toBeTruthy();
     expect(roundCreateSchema.safeParse({ ...base, config: { lạ: 1 } }).success).toBe(false);
-    expect(roundConfigInputSchema.safeParse({ maxFileSizeMB: 11 }).success).toBe(false);
+    expect(roundConfigInputSchema.safeParse({ maxFileSizeMB: 51 }).success).toBe(false);
     expect(roundConfigInputSchema.safeParse({ allowedFileTypes: ['pdf', 'pdf'] }).success).toBe(false);
   });
   it('update cần ít nhất một trường; academicYear liên tiếp', () => {

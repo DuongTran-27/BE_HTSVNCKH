@@ -30,6 +30,13 @@ export const documentUpload = (req, res, next) => uploader(req, res, (err) => ne
 
 const startsWith = (buf, bytes) => bytes.every((b, i) => buf[i] === b);
 const OOXML_DIR = { docx: 'word/', pptx: 'ppt/', xlsx: 'xl/' };
+// Kiểm magic bytes đầu file (dùng cho xác minh upload trực tiếp lên Supabase Storage)
+export const headMatches = (ext, buf) => {
+  if (!buf || buf.length < 4) return false;
+  if (ext === 'pdf') return buf.length >= 5 && startsWith(buf, [0x25, 0x50, 0x44, 0x46, 0x2d]);
+  if (ext in OOXML_DIR) return startsWith(buf, [0x50, 0x4b, 0x03, 0x04]);
+  return false;
+};
 // Không giải nén (chống zip bomb): tên mục trong central directory của ZIP lưu không nén
 export const contentMatches = (ext, buf) => {
   if (ext === 'pdf') return startsWith(buf, [0x25, 0x50, 0x44, 0x46, 0x2d]);

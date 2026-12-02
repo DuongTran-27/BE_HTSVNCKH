@@ -82,7 +82,7 @@ export const createApp = ({ env, logger, authRepo, hasher, catalogRepo, roundRep
 
   if (topicRepo) {
     const changeRequests = changeRequestRoutes({ repo: topicRepo, guard });
-    app.use('/api/topics', topicsRouter({ repo: topicRepo, guard, logger, storage, folder, mountExtra: changeRequests.mountTopicRoutes }));
+    app.use('/api/topics', topicsRouter({ repo: topicRepo, guard, logger, storage, folder, uploadSecret: env.JWT_ACCESS_SECRET, mountExtra: changeRequests.mountTopicRoutes }));
     app.use('/api/change-requests', changeRequests.router);
     app.use('/api/me', meRouter({ repo: topicRepo, guard }));
     app.use('/api/advisor-requests', advisorRequestsRouter({ repo: topicRepo, guard }));

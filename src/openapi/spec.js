@@ -64,6 +64,8 @@ export const ROUTES = [
   ['POST', '/topics/:id/progress', SLV, { body: S.progressCreateSchema }],
   ['GET', '/topics/:id/documents', SLV, { query: S.documentListQuerySchema }],
   ['POST', '/topics/:id/documents', 'V', { file: true, body: S.documentUploadFieldsSchema }],
+  ['POST', '/topics/:id/documents/upload-url', 'V', { body: S.documentUploadUrlSchema }],
+  ['POST', '/topics/:id/documents/confirm', 'V', { body: S.documentConfirmSchema }],
   ['POST', '/topics/:id/documents/links', 'V', { body: S.documentLinkSchema }],
   ['GET', '/topics/:id/feedbacks', SLV, { query: S.feedbackListQuerySchema }],
   ['GET', '/topics/:id/results', SLV],

@@ -79,7 +79,7 @@ const configShape = {
   minSummaryWords: unit(1, 500),
   minKeywords: unit(1, 10),
   maxKeywords: unit(1, 10),
-  maxFileSizeMB: unit(1, 10),
+  maxFileSizeMB: unit(1, 50),
   allowedFileTypes: z
     .array(z.enum(['pdf', 'docx', 'pptx', 'xlsx']))
     .min(1)

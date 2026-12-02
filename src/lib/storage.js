@@ -32,10 +32,102 @@ export function createCloudinaryStorage({ cloudinary }) {
   };
 }
 
+// Bản Supabase Storage (Private Bucket + Signed Upload/Download URL, hỗ trợ file tới 50 MB bỏ qua giới hạn 4.5 MB của Vercel).
+// Không thêm SDK ngoài: gọi trực tiếp REST API chuẩn của Supabase Storage qua fetch tích hợp sẵn của Node 22/24.
+export function createSupabaseStorage({ url, serviceRoleKey, bucket = 'nckh-documents', fetchImpl = fetch }) {
+  const base = url.replace(/\/+$/, '');
+  const encBucket = encodeURIComponent(bucket);
+  const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
+  const auth = { Authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey };
+  const check = async (res, label) => {
+    if (res.ok) return res;
+    const text = await res.text().catch(() => '');
+    throw new Error(`Supabase Storage ${label} HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`);
+  };
+  return {
+    async upload(buffer, { publicId }) {
+      const res = await fetchImpl(`${base}/storage/v1/object/${encBucket}/${encPath(publicId)}`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/octet-stream', 'x-upsert': 'false' },
+        body: buffer,
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+      });
+      await check(res, 'upload');
+      return { public_id: publicId, bytes: buffer.length, type: 'authenticated', resource_type: 'raw' };
+    },
+    async createSignedUploadUrl(publicId) {
+      const res = await fetchImpl(`${base}/storage/v1/object/upload/sign/${encBucket}/${encPath(publicId)}`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await (await check(res, 'sign-upload')).json();
+      if (!data?.url) throw new Error('Supabase Storage không trả url tải lên');
+      return { uploadUrl: `${base}/storage/v1${data.url}` };
+    },
+    // Đọc đúng 5 byte đầu bằng Range để vừa xác minh file tồn tại + lấy tổng dung lượng + kiểm magic bytes
+    async verifyUploaded(publicId) {
+      const res = await fetchImpl(`${base}/storage/v1/object/authenticated/${encBucket}/${encPath(publicId)}`, {
+        method: 'GET',
+        headers: { ...auth, Range: 'bytes=0-4' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.status === 404 || res.status === 400) return null;
+      await check(res, 'verify');
+      const head = Buffer.from(await res.arrayBuffer());
+      const cr = res.headers.get('content-range');
+      const m = cr && /\/(\d+)$/.exec(cr);
+      const bytes = m ? Number(m[1]) : Number(res.headers.get('content-length') ?? head.length);
+      return { bytes, head };
+    },
+    async destroy(publicId) {
+      const res = await fetchImpl(`${base}/storage/v1/object/${encBucket}`, {
+        method: 'DELETE',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefixes: [publicId] }),
+        signal: AbortSignal.timeout(15000),
+      });
+      await check(res, 'destroy');
+      return { result: 'ok' };
+    },
+    async signedDownloadUrl(publicId, { expiresAt, attachment = true, fileName }) {
+      const expiresIn = Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000));
+      const res = await fetchImpl(`${base}/storage/v1/object/sign/${encBucket}/${encPath(publicId)}`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expiresIn }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await (await check(res, 'sign-download')).json();
+      if (!data?.signedURL) throw new Error('Supabase Storage không trả signedURL');
+      const dl = attachment ? `&download=${encodeURIComponent(fileName || '')}` : '';
+      return `${base}/storage/v1${data.signedURL}${dl}`;
+    },
+    async list({ prefix, cursor }) {
+      const offset = cursor ? Number(cursor) : 0;
+      const limit = 100;
+      const res = await fetchImpl(`${base}/storage/v1/object/list/${encBucket}`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefix: prefix ?? '', limit, offset }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const rows = await (await check(res, 'list')).json();
+      const resources = (Array.isArray(rows) ? rows : []).filter((x) => x.id).map((x) => ({
+        public_id: prefix ? `${prefix.replace(/\/$/, '')}/${x.name}` : x.name,
+        bytes: x.metadata?.size ?? 0,
+        created_at: x.created_at ?? null,
+      }));
+      return { resources, next_cursor: rows.length === limit ? String(offset + limit) : null };
+    },
+  };
+}
+
 // Bản giả: lưu trong Map, đếm lần gọi, giả lỗi. Không có mạng, không có bí mật.
-export function createMemoryStorage({ now = () => new Date() } = {}) {
+export function createMemoryStorage({ now = () => new Date(), directUpload = false } = {}) {
   const files = new Map();
-  const calls = { upload: 0, destroy: 0, sign: 0, list: 0 };
+  const calls = { upload: 0, destroy: 0, sign: 0, list: 0, signUpload: 0, verify: 0 };
   const s = {
     files, calls, signed: [],
     failUpload: false, failSign: false, failDestroy: false,
@@ -48,6 +140,20 @@ export function createMemoryStorage({ now = () => new Date() } = {}) {
       const r = { public_id: publicId, bytes: buffer.length, type: 'authenticated', resource_type: 'raw' };
       return s.tamper ? s.tamper(r) : r;
     },
+    ...(directUpload && {
+      async createSignedUploadUrl(publicId) {
+        calls.signUpload += 1;
+        if (s.failUpload) throw new Error('storage down');
+        return { uploadUrl: `https://supabase.test/storage/v1/object/upload/sign/nckh-documents/${encodeURIComponent(publicId)}?token=fake` };
+      },
+      async verifyUploaded(publicId) {
+        calls.verify += 1;
+        if (s.failUpload) throw new Error('storage down');
+        const f = files.get(publicId);
+        if (!f) return null;
+        return { bytes: f.bytes, head: f.buffer.subarray(0, 5) };
+      },
+    }),
     async destroy(publicId) {
       calls.destroy += 1;
       if (s.failDestroy) throw new Error('storage down');

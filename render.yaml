@@ -26,7 +26,13 @@ services:
       - key: CORS_ORIGIN
         sync: false # https://<domain Vercel>, nhiều domain cách nhau bằng dấu phẩy, không khoảng trắng
       - key: CLOUDINARY_URL
-        sync: false
+        sync: false # dự phòng (tối đa 10 MB); ưu tiên dùng SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY bên dưới (tối đa 50 MB)
+      - key: SUPABASE_URL
+        sync: false # https://<project-ref>.supabase.co (không có / ở cuối) – bật upload trực tiếp tới 50 MB
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false # service_role key của project Supabase (chỉ dùng cho Storage phía server)
+      - key: SUPABASE_STORAGE_BUCKET
+        value: nckh-documents # tên private bucket trong Supabase Storage
       - key: CRON_SECRET
         sync: false # >= 32 ký tự, trùng secret CRON_SECRET của GitHub Actions
       - key: ORIGIN_SECRET

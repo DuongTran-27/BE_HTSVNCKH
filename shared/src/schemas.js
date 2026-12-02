@@ -224,6 +224,15 @@ const stageMilestone = (v, ctx) => {
   }
 };
 export const documentUploadFieldsSchema = z.object({ stage: docStage, milestoneId: idSchema.optional() }).superRefine(stageMilestone);
+export const documentUploadUrlSchema = z.object({
+  stage: docStage,
+  milestoneId: idSchema.optional(),
+  fileName: z.string().trim().min(1, 'Chọn file cần nộp').max(255),
+  sizeBytes: z.coerce.number().int().positive('File rỗng'),
+}).superRefine(stageMilestone);
+export const documentConfirmSchema = z.object({
+  uploadToken: z.string().trim().min(1, 'Thiếu mã xác nhận tải lên').max(4000),
+});
 export const documentLinkSchema = z.object({
   stage: docStage,
   milestoneId: idSchema.optional(),

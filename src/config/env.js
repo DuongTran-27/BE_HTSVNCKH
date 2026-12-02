@@ -15,8 +15,11 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().max(30).default(7), // đặc tả không nêu; trần 30 ngày để phiên bị đánh cắp không sống vô hạn
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   ENABLE_SWAGGER: z.stringbool().default(false), // coerce.boolean biến "false" thành true
-  CLOUDINARY_URL: z.string().optional(),
+  CLOUDINARY_URL: optional(z.string().trim().min(1)),
   CLOUDINARY_FOLDER: z.string().trim().min(1).max(100).optional(), // mặc định nckh/<NODE_ENV> (storage.js)
+  SUPABASE_URL: optional(z.url({ protocol: /^https?$/ }).refine((v) => !v.endsWith('/'), 'SUPABASE_URL không có dấu / ở cuối')),
+  SUPABASE_SERVICE_ROLE_KEY: optional(z.string().min(20)),
+  SUPABASE_STORAGE_BUCKET: optional(z.string().trim().min(1).max(100)),
   CRON_SECRET: z.string().min(32, 'CRON_SECRET tối thiểu 32 ký tự').optional(), // thiếu thì /api/cron trả 404
   ORIGIN_SECRET: z.string().min(32, 'ORIGIN_SECRET tối thiểu 32 ký tự').optional(), // header x-nckh-origin do proxy Vercel gắn (T706)
   GOOGLE_CLIENT_ID: optional(z.string().trim().min(1)),
@@ -34,7 +37,7 @@ const schema = z.object({
   SMTP_FROM: optional(z.string().trim().min(3).refine((v) => !/[\r\n]/.test(v), 'SMTP_FROM không được xuống dòng')),
   SMTP_SECURE: optional(z.stringbool()),
   LOG_PROXY_HOPS: z.stringbool().default(false), // tạm: log req.ips/x-forwarded-for ở /api/health để đo số hop
-}).refine((e) => e.NODE_ENV !== 'production' || !!e.CLOUDINARY_URL, { message: 'Production cần CLOUDINARY_URL', path: ['CLOUDINARY_URL'] })
+}).refine((e) => e.NODE_ENV !== 'production' || !!e.CLOUDINARY_URL || (!!e.SUPABASE_URL && !!e.SUPABASE_SERVICE_ROLE_KEY), { message: 'Production cần SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY hoặc CLOUDINARY_URL', path: ['CLOUDINARY_URL'] })
   .refine((e) => e.NODE_ENV !== 'production' || !!e.ORIGIN_SECRET, { message: 'Production cần ORIGIN_SECRET', path: ['ORIGIN_SECRET'] })
   .refine((e) => e.NODE_ENV !== 'production' || !e.PUBLIC_APP_URL || e.PUBLIC_APP_URL.startsWith('https://'), { message: 'Production cần PUBLIC_APP_URL https', path: ['PUBLIC_APP_URL'] });
 
