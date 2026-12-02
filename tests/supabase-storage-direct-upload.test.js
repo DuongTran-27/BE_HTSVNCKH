@@ -124,6 +124,44 @@ describe('Direct upload: POST /api/topics/:id/documents/upload-url & /confirm', 
     });
   });
 
+  it('biên đúng 50 MB (52.428.800 byte) được phép; 50 MB + 1 byte bị chặn 413 ở cả upload-url và confirm', async () => {
+    const FIFTY_MB = 50 * 1024 * 1024;
+    const t = await mkTopic('s4', S.round, { status: 'DRAFT' });
+
+    const overInit = await request(app)
+      .post(`/api/topics/${t.id}/documents/upload-url`)
+      .set(as('s4'))
+      .send({ stage: 'PROPOSAL', fileName: 'vuot-1-byte.pdf', sizeBytes: FIFTY_MB + 1 });
+    expect(overInit.status).toBe(413);
+    expect(overInit.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const exactInit = await request(app)
+      .post(`/api/topics/${t.id}/documents/upload-url`)
+      .set(as('s4'))
+      .send({ stage: 'PROPOSAL', fileName: 'dung-50mb.pdf', sizeBytes: FIFTY_MB });
+    expect(exactInit.status).toBe(200);
+    const publicId = decodeURIComponent(exactInit.body.uploadUrl.split('/nckh-documents/')[1].split('?')[0]);
+
+    // Giả lập file thực tế trên Supabase vượt quá 50 MB dù bước đầu khai đúng → confirm phải chặn 413 và xóa file
+    mem.files.set(publicId, { buffer: PDF, bytes: FIFTY_MB + 1, created_at: new Date().toISOString() });
+    const overConfirm = await request(app)
+      .post(`/api/topics/${t.id}/documents/confirm`)
+      .set(as('s4'))
+      .send({ uploadToken: exactInit.body.uploadToken });
+    expect(overConfirm.status).toBe(413);
+    expect(overConfirm.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(mem.files.has(publicId)).toBe(false);
+
+    // File thực tế đúng 50 MB → 201 thành công
+    mem.files.set(publicId, { buffer: PDF, bytes: FIFTY_MB, created_at: new Date().toISOString() });
+    const okConfirm = await request(app)
+      .post(`/api/topics/${t.id}/documents/confirm`)
+      .set(as('s4'))
+      .send({ uploadToken: exactInit.body.uploadToken });
+    expect(okConfirm.status).toBe(201);
+    expect(okConfirm.body.document.sizeBytes).toBe(FIFTY_MB);
+  });
+
   it('từ chối file > 50 MB (413), file sai magic bytes (400 + xóa file trên kho), và token giả/khác người (400)', async () => {
     const t = await mkTopic('s2', S.round, { status: 'DRAFT' });
     const tooBig = await request(app)
