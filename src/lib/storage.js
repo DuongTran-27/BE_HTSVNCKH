@@ -38,7 +38,9 @@ export function createSupabaseStorage({ url, serviceRoleKey, bucket = 'nckh-docu
   const base = url.replace(/\/+$/, '');
   const encBucket = encodeURIComponent(bucket);
   const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
-  const auth = { Authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey };
+  // Khóa legacy service_role là JWT (3 phần ngăn bởi dấu chấm) dùng cả Bearer + apikey; khóa mới sb_secret_... chỉ dùng header apikey.
+  const isJwt = serviceRoleKey.split('.').length === 3;
+  const auth = isJwt ? { Authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey } : { apikey: serviceRoleKey };
   const check = async (res, label) => {
     if (res.ok) return res;
     const text = await res.text().catch(() => '');

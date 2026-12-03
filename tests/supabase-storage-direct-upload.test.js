@@ -72,6 +72,24 @@ describe('createSupabaseStorage – gọi REST API Supabase Storage', () => {
     expect(calls.at(-1).method).toBe('DELETE');
   });
 
+  it('khóa mới sb_secret_... không gửi Authorization Bearer (tránh lỗi JWT), chỉ gửi apikey', async () => {
+    const headersSeen = [];
+    const st = createSupabaseStorage({
+      url: 'https://demo.supabase.co',
+      serviceRoleKey: 'sb_secret_example_key_1234567890',
+      bucket: 'nckh-documents',
+      fetchImpl: async (_url, init) => {
+        headersSeen.push(init.headers);
+        return new Response(JSON.stringify({ url: '/object/upload/sign/nckh-documents/a.pdf?token=t' }), {
+          status: 200,
+        });
+      },
+    });
+    await st.createSignedUploadUrl('a.pdf');
+    expect(headersSeen[0].apikey).toBe('sb_secret_example_key_1234567890');
+    expect(headersSeen[0].Authorization).toBeUndefined();
+  });
+
   it('loadEnv chấp nhận production có SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY mà không cần CLOUDINARY_URL', () => {
     const env = loadEnv({
       NODE_ENV: 'production',
