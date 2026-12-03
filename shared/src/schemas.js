@@ -233,6 +233,15 @@ export const documentUploadUrlSchema = z.object({
 export const documentConfirmSchema = z.object({
   uploadToken: z.string().trim().min(1, 'Thiếu mã xác nhận tải lên').max(4000),
 });
+const httpsUrl = z.string().trim().max(2000).pipe(z.url({ protocol: /^https$/, error: 'Chỉ nhận đường dẫn https' }))
+  // zod 4 vẫn chạy refine khi z.url đã báo lỗi → new URL('abc') ném TypeError (thành 500); lỗi đó đã có issue của z.url
+  .refine((u) => { try { const x = new URL(u); return !x.username && !x.password; } catch { return true; } }, 'Đường dẫn không được chứa tài khoản/mật khẩu');
+export const documentDraftUpdateSchema = z.object({
+  stage: docStage.optional(),
+  milestoneId: idSchema.nullable().optional(),
+  title: z.string().trim().min(1, 'Nhập tên tài liệu').max(200).optional(),
+  url: httpsUrl.optional(),
+}).refine((o) => Object.values(o).some((v) => v !== undefined), 'Cần ít nhất một trường để cập nhật');
 export const documentLinkSchema = z.object({
   stage: docStage,
   milestoneId: idSchema.optional(),

@@ -1,4 +1,4 @@
-import { milestoneCreateSchema, milestoneUpdateSchema, milestoneDueChangeSchema, milestoneReopenSchema, progressCreateSchema, progressUpdateSchema, paginationQuery, idSchema, documentUploadFieldsSchema, documentUploadUrlSchema, documentConfirmSchema, documentLinkSchema, documentListQuerySchema, emptyBodySchema, documentFeedbackSchema, progressFeedbackSchema, feedbackListQuerySchema, finalResultSchema, resultCorrectionSchema } from '@nckh/shared';
+import { milestoneCreateSchema, milestoneUpdateSchema, milestoneDueChangeSchema, milestoneReopenSchema, progressCreateSchema, progressUpdateSchema, paginationQuery, idSchema, documentUploadFieldsSchema, documentUploadUrlSchema, documentConfirmSchema, documentDraftUpdateSchema, documentLinkSchema, documentListQuerySchema, emptyBodySchema, documentFeedbackSchema, progressFeedbackSchema, feedbackListQuerySchema, finalResultSchema, resultCorrectionSchema } from '@nckh/shared';
 import { requireRole } from '../../middlewares/auth.js';
 import { validate } from '../../middlewares/validate.js';
 import { notFound, badRequest } from '../../lib/errors.js';
@@ -88,6 +88,34 @@ export const mountTopicDocumentRoutes = (r, { repo, storage, folder, uploadSecre
     res.status(201).json(await svc.confirmUpload(req.user, req.params.id, req.body, req.ip)));
   r.post('/:id/documents/links', student, limiter, precheckLink, validate(documentLinkSchema), async (req, res) =>
     res.status(201).json(await svc.addLink(req.user, req.params.id, req.body, req.ip)));
+  r.get('/:id/document-drafts', student, async (req, res) => res.json(await svc.listDrafts(req.user, req.params.id)));
+  r.post('/:id/document-drafts', student, limiter, precheck, documentUpload, checkContent, validate(documentUploadFieldsSchema), async (req, res) =>
+    res.status(201).json(await svc.uploadDraft(req.user, req.params.id, { file: req.file, fields: req.body }, req.topicCfg, req.ip)));
+  r.post('/:id/document-drafts/confirm', student, validate(documentConfirmSchema), async (req, res) =>
+    res.status(201).json(await svc.confirmDraftUpload(req.user, req.params.id, req.body, req.ip)));
+  r.post('/:id/document-drafts/links', student, limiter, precheckLink, validate(documentLinkSchema), async (req, res) =>
+    res.status(201).json(await svc.addDraftLink(req.user, req.params.id, req.body, req.ip)));
+};
+
+export const documentDraftsRouter = ({ repo, storage, folder, uploadSecret, now, logger, guard }) => {
+  const svc = createDocumentService({ repo, storage, folder, uploadSecret, now, logger });
+  const r = businessRouter(guard);
+  r.param('id', (_req, _res, next, id) => {
+    if (!idSchema.safeParse(id).success) throw notFound();
+    next();
+  });
+  r.patch('/:id', student, validate(documentDraftUpdateSchema), async (req, res) => res.json(await svc.updateDraft(req.user, req.params.id, req.body, req.ip)));
+  r.delete('/:id', student, async (req, res) => {
+    await svc.deleteDraft(req.user, req.params.id, req.ip);
+    res.status(204).end();
+  });
+  r.post('/:id/download-url', student, createLimiter({ windowMs: 15 * 60e3, limit: 60, keyBy: 'user' }), validate(emptyBodySchema), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await svc.downloadDraftUrl(req.user, req.params.id, req.ip));
+  });
+  r.post('/:id/submit', student, uploadLimiter(), validate(emptyBodySchema), async (req, res) =>
+    res.status(201).json(await svc.submitDraft(req.user, req.params.id, req.ip)));
+  return r;
 };
 
 export const documentsRouter = ({ repo, storage, folder, now, logger, guard }) => {

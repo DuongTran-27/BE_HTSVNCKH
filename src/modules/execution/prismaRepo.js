@@ -38,6 +38,11 @@ const ops = (tx) => ({
     return { max: a._max.version ?? 0, count: a._count._all };
   },
   createDocument: (data) => tx.document.create({ data }),
+  countDocumentDrafts: (topicId) => tx.documentDraft.count({ where: { topicId } }),
+  findDocumentDraftTx: (id) => tx.documentDraft.findUnique({ where: { id } }),
+  createDocumentDraft: (data) => tx.documentDraft.create({ data, include: { createdBy: { select: { id: true, fullName: true } } } }),
+  updateDocumentDraft: (id, data) => tx.documentDraft.update({ where: { id }, data, include: { createdBy: { select: { id: true, fullName: true } } } }),
+  deleteDocumentDraft: async (id) => (await tx.documentDraft.deleteMany({ where: { id } })).count === 1,
   // FR10
   createProgress: (data) => tx.progressUpdate.create({ data }),
   findProgress: (id) => tx.progressUpdate.findUnique({ where: { id } }),
@@ -100,6 +105,11 @@ export const createExecutionRepo = (prisma) => {
   writeDocument: (topicId, fn) => withLockTx(prisma, async (tx) => fn(ops(tx), await lockTopicRow(tx, topicId))),
   findMilestoneBrief: (id) => prisma.milestone.findUnique({ where: { id }, select: { id: true, topicId: true, evaluation: true } }),
   findDocument: (id) => prisma.document.findUnique({ where: { id }, select: { id: true, topicId: true, milestoneId: true, stage: true, kind: true, version: true, publicId: true, status: true, fileName: true, uploadedAt: true } }),
+  findDocumentDraft: (id) => prisma.documentDraft.findUnique({ where: { id } }),
+  listDocumentDrafts: (topicId) => prisma.documentDraft.findMany({
+    where: { topicId }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 50,
+    include: { createdBy: { select: { id: true, fullName: true } } },
+  }),
   listFeedbacks: async (where, { skip, take }) => {
     const [items, total] = await Promise.all([
       prisma.feedback.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take, include: FEEDBACK_INCLUDE }),

@@ -16,9 +16,9 @@ export const MAX_AUTO_RATIO = 0.1;
 
 export const ORPHAN_AGE_MS = 24 * 3600 * 1000;
 
-export function findOrphans({ storageFiles = [], documents, now = new Date(), ageMs = ORPHAN_AGE_MS }) {
+export function findOrphans({ storageFiles = [], documents, drafts = [], now = new Date(), ageMs = ORPHAN_AGE_MS }) {
   const cutoff = now.getTime() - ageMs;
-  const referenced = new Set(documents.map((d) => d.publicId).filter(Boolean));
+  const referenced = new Set([...documents, ...drafts].map((d) => d.publicId).filter(Boolean));
   const storageOrphans = storageFiles.filter((f) => {
     const t = Date.parse(f.createdAt);
     // Ngày không đọc được -> coi như mới (không xóa nhầm).
@@ -44,7 +44,8 @@ export async function listStorageFiles(storage, prefix) {
 export async function runCleanup({ prisma, storage, folder, storageFiles, apply = false, maxDelete = null, now = new Date(), log = console.log }) {
   const files = storageFiles ?? (await listStorageFiles(storage, `${folder}/`));
   const documents = await prisma.document.findMany({ select: { id: true, publicId: true, status: true, uploadedAt: true } });
-  const r = findOrphans({ storageFiles: files, documents, now });
+  const drafts = prisma.documentDraft ? await prisma.documentDraft.findMany({ select: { id: true, publicId: true } }) : [];
+  const r = findOrphans({ storageFiles: files, documents, drafts, now });
   const deleted = [];
   const failed = [];
   if (apply) {
@@ -59,6 +60,7 @@ export async function runCleanup({ prisma, storage, folder, storageFiles, apply 
       try {
         // Kiểm lại ngay trước khi xóa: tuyệt đối không xóa file đã có Document tham chiếu.
         if ((await prisma.document.count({ where: { publicId: f.publicId } })) > 0) continue;
+        if (prisma.documentDraft && (await prisma.documentDraft.count({ where: { publicId: f.publicId } })) > 0) continue;
         // Ghi AuditLog trước: lỗi ghi -> không xóa (đóng an toàn). Xóa lỗi sau đó -> lượt sau thử lại.
         await recordAudit(prisma, {
           actorId: null, action: 'STORAGE_ORPHAN_DELETE', entityType: 'StorageObject', entityId: f.publicId,

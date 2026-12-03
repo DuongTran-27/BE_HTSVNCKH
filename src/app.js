@@ -22,7 +22,7 @@ import { recruitmentsRouter } from './modules/topics/recruitmentRoutes.js';
 import { applicationsRouter } from './modules/topics/applicationRoutes.js';
 import { councilRouters } from './modules/councils/routes.js';
 import { defaultStorageFolder } from './lib/storage.js';
-import { milestonesRouter, progressRouter, documentsRouter } from './modules/execution/routes.js';
+import { milestonesRouter, progressRouter, documentsRouter, documentDraftsRouter } from './modules/execution/routes.js';
 import { notificationsRouter, cronRouter } from './modules/notifications/routes.js';
 import { statsRouter } from './modules/stats/routes.js';
 import { changeRequestRoutes } from './modules/changeRequests/routes.js';
@@ -96,6 +96,7 @@ export const createApp = ({ env, logger, authRepo, hasher, catalogRepo, roundRep
     app.use('/api/council-assignments', councils.assignments); // FR35–FR37 phân công, chấm, chốt
     app.use('/api/milestones', milestonesRouter({ repo: topicRepo, guard }));
     app.use('/api/documents', documentsRouter({ repo: topicRepo, guard, storage, folder, logger }));
+    app.use('/api/document-drafts', documentDraftsRouter({ repo: topicRepo, guard, storage, folder, uploadSecret: env.JWT_ACCESS_SECRET, logger }));
     app.use('/api/progress', progressRouter({ repo: topicRepo, guard }));
     app.use('/api/notifications', notificationsRouter({ repo: topicRepo, guard }));
     app.use('/api/stats', statsRouter({ repo: topicRepo, guard }));

@@ -80,6 +80,7 @@ export const MIN_PROCESS_SCORE = 5;
 // GĐ4 (API_GD45 §1.4, §3)
 export const MILESTONE_MAX_PER_TOPIC = 20;
 export const DOCUMENT_MAX_VERSIONS = 50;
+export const DOCUMENT_DRAFT_MAX_PER_TOPIC = 20;
 export const DOCUMENT_STAGES = Object.freeze(['PROPOSAL', 'MIDTERM', 'FINAL', 'OTHER']);
 export const DOCUMENT_FILE_TYPES = Object.freeze({
   pdf: 'application/pdf',

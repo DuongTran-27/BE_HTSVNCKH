@@ -199,6 +199,7 @@ model User {
   similarityBypasses     SimilarityBypass[]   @relation("SimilarityBypassGrantedBy")
   progressUpdates        ProgressUpdate[]     @relation("ProgressAuthor")
   documentsUploaded      Document[]           @relation("DocumentUploadedBy")
+  documentDrafts         DocumentDraft[]      @relation("DocumentDraftCreatedBy")
   feedbacksWritten       Feedback[]           @relation("FeedbackLecturer")
   resultsCreated         ResultVersion[]      @relation("ResultCreatedBy")
   changeRequestsMade     ChangeRequest[]      @relation("ChangeRequestCreatedBy")
@@ -269,6 +270,7 @@ model Topic {
   milestones         Milestone[]
   progressUpdates    ProgressUpdate[]
   documents          Document[]
+  documentDrafts     DocumentDraft[]
   feedbacks          Feedback[]
   results            ResultVersion[]
   statusHistory      StatusHistory[]
@@ -408,6 +410,7 @@ model Milestone {
   dueChanges        MilestoneDueChange[]
   reopens           MilestoneReopen[]
   documents         Document[]
+  documentDrafts    DocumentDraft[]
   feedbacks         Feedback[]
 
   @@index([topicId, order])
@@ -481,6 +484,29 @@ model Document {
 
   @@index([topicId, stage])
   @@index([milestoneId, version])
+}
+
+// Bản nháp tài liệu: nhóm có thể sửa/xóa trước khi bấm Nộp chính thức sang Document bất biến (FR11)
+model DocumentDraft {
+  id          String     @id @default(cuid())
+  topicId     String
+  milestoneId String?
+  stage       String // PROPOSAL | MIDTERM | FINAL | OTHER
+  kind        String     @default("FILE") // FILE | LINK
+  fileName    String
+  mimeType    String?
+  sizeBytes   Int?
+  publicId    String?    @unique
+  externalUrl String?
+  createdById String
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
+  topic       Topic      @relation(fields: [topicId], references: [id])
+  milestone   Milestone? @relation(fields: [milestoneId], references: [id])
+  createdBy   User       @relation("DocumentDraftCreatedBy", fields: [createdById], references: [id])
+
+  @@index([topicId, stage])
+  @@index([milestoneId])
 }
 
 model Feedback {
