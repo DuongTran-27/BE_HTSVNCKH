@@ -88,7 +88,7 @@ export const createApp = ({ env, logger, authRepo, hasher, catalogRepo, roundRep
     app.use('/api/advisor-requests', advisorRequestsRouter({ repo: topicRepo, guard }));
     app.use('/api/lecturers', lecturersRouter({ repo: topicRepo, guard }));
     app.use('/api/invitations', invitationsRouter({ repo: topicRepo, guard }));
-    app.use('/api/repository', repositoryRouter({ repo: topicRepo, guard }));
+    app.use('/api/repository', repositoryRouter({ repo: topicRepo, guard, storage, logger }));
     app.use('/api/recruitments', recruitmentsRouter({ repo: topicRepo, guard })); // FR31 bảng tin, FR32 ứng tuyển
     app.use('/api/applications', applicationsRouter({ repo: topicRepo, guard })); // FR32, FR33 hộp đơn
     const councils = councilRouters({ repo: topicRepo, guard });

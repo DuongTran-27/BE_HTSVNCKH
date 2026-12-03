@@ -113,6 +113,7 @@ export const ROUTES = [
   ['POST', '/council-assignments/:id/finalize', 'L', { body: S.defenseFinalizeSchema, note: 'Chủ tịch/thư ký chốt: trung bình điểm → kết quả nguồn COUNCIL, Chờ đóng; 409 SCORES_INCOMPLETE (FR37, API_GD7 §7.4)' }],
   ['GET', '/repository', ALL, { query: S.repositoryQuerySchema }],
   ['GET', '/repository/:code', ALL],
+  ['POST', '/repository/:code/documents/:docId/download-url', ALL, { body: S.emptyBodySchema }],
   ['PATCH', '/milestones/:id', SLV, { body: S.milestoneUpdateSchema }],
   ['GET', '/milestones/:id/due-changes', SLV],
   ['POST', '/milestones/:id/due-changes', SLV, { body: S.milestoneDueChangeSchema }],

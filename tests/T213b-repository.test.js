@@ -6,14 +6,16 @@ import { createApp } from '../src/app.js';
 import { createAuthRepo } from '../src/modules/auth/prismaRepo.js';
 import { createTopicRepo } from '../src/modules/topics/prismaRepo.js';
 import { signAccessToken } from '../src/lib/tokens.js';
+import { createMemoryStorage } from '../src/lib/storage.js';
 import { fakeHasher, testEnv } from './helpers.js';
 import { resetData } from './db.js';
 
 const prisma = new PrismaClient();
-const app = createApp({ env: testEnv, logger: undefined, authRepo: createAuthRepo(prisma), hasher: fakeHasher, topicRepo: createTopicRepo(prisma) });
+const mem = createMemoryStorage();
+const app = createApp({ env: testEnv, logger: undefined, authRepo: createAuthRepo(prisma), hasher: fakeHasher, topicRepo: createTopicRepo(prisma), storage: mem });
 const tok = {};
 const get = (who, path = '') => request(app).get(`/api/repository${path}`).set({ Authorization: `Bearer ${tok[who]}` });
-let field, round;
+let field, round, goodDoc, failDoc;
 
 beforeAll(async () => {
   await resetData(prisma);
@@ -30,10 +32,17 @@ beforeAll(async () => {
     const t = await prisma.topic.create({ data: { code, title: `Đề tài ${code}`, summary: 'Tóm tắt', objectives: 'O', keywords: ['học máy'], status, roundId: round.id, facultyId: F.id, ...extra, members: { create: [{ userId: users.sv.id, role: 'LEADER' }] } } });
     await prisma.advising.create({ data: { topicId: t.id, lecturerId: users.gv.id } });
     if (result) await prisma.resultVersion.create({ data: { topicId: t.id, version: 1, result, summary: 'NX riêng', isCurrent: true, createdById: users.staff.id } });
+    return t;
   };
-  await mk('R-good', 'CLOSED', 'GOOD', { fieldId: field.id, summary: 'ă'.repeat(400) });
+  const rGood = await mk('R-good', 'CLOSED', 'GOOD', { fieldId: field.id, summary: 'ă'.repeat(400) });
+  await prisma.processScore.create({ data: { topicId: rGood.id, lecturerId: users.gv.id, score: 8.5, comment: 'Tốt' } });
+  const council = await prisma.council.create({ data: { code: 'HD-2026-001', facultyId: F.id, roundId: round.id, name: 'Hội đồng CNTT', createdById: users.staff.id } });
+  await prisma.councilAssignment.create({ data: { councilId: council.id, topicId: rGood.id, assignedById: users.staff.id, finalScore: 8.75, decision: 'PASSED', minutes: 'OK', decidedById: users.staff.id, decidedAt: new Date() } });
+  goodDoc = await prisma.document.create({ data: { topicId: rGood.id, stage: 'PROPOSAL', kind: 'FILE', version: 1, fileName: 'bao-cao.pdf', mimeType: 'application/pdf', sizeBytes: 123, publicId: 'nckh/test/r-good.pdf', status: 'READY', uploadedById: users.sv.id } });
+  await mem.upload(Buffer.from('%PDF-1.4'), { publicId: goodDoc.publicId });
   await mk('R-pass', 'CLOSED', 'PASS');
-  await mk('R-fail', 'CLOSED', 'FAIL');
+  const rFail = await mk('R-fail', 'CLOSED', 'FAIL');
+  failDoc = await prisma.document.create({ data: { topicId: rFail.id, stage: 'PROPOSAL', kind: 'FILE', version: 1, fileName: 'fail.pdf', mimeType: 'application/pdf', sizeBytes: 100, publicId: 'nckh/test/r-fail.pdf', status: 'READY', uploadedById: users.sv.id } });
   await mk('R-prog', 'IN_PROGRESS');
   await mk('R-noresult', 'CLOSED');
 });
@@ -64,11 +73,11 @@ describe('GET /api/repository', () => {
     expect((await get('sv', '?pageSize=1&page=2')).body).toMatchObject({ total: 2, page: 2, pageSize: 1 });
     expect((await get('sv', '?pageSize=1&page=2')).body.items).toHaveLength(1);
   });
-  it('chi tiết theo mã: đủ thông tin học thuật (mục tiêu, từ khóa, khoa, đợt, nguồn, ngày nghiệm thu), không lộ id hay trường riêng; ngoài kho 404', async () => {
+  it('chi tiết theo mã: đủ thông tin học thuật, thành viên, GVHD, điểm và file đã nộp, không lộ id/nhận xét riêng; tải được file của đề tài trong kho', async () => {
     const r = await get('admin', '/R-good');
     expect(r.status).toBe(200);
     expect(Object.keys(r.body.topic).sort()).toEqual([
-      'academicYear', 'closedAt', 'code', 'faculty', 'field', 'keywords', 'objectives', 'origin', 'result', 'roundName', 'summary', 'title',
+      'academicYear', 'advisor', 'closedAt', 'code', 'documents', 'faculty', 'field', 'finalScore', 'keywords', 'members', 'objectives', 'origin', 'processScore', 'result', 'roundName', 'summary', 'title',
     ]);
     expect(r.body.topic).toMatchObject({
       code: 'R-good',
@@ -80,10 +89,25 @@ describe('GET /api/repository', () => {
       roundName: 'Đợt',
       academicYear: '2026-2027',
       result: 'GOOD',
+      advisor: { fullName: 'gv' },
+      members: [{ fullName: 'sv', role: 'LEADER' }],
+      processScore: '8.50',
+      finalScore: '8.75',
     });
+    expect(r.body.topic.documents).toHaveLength(1);
+    expect(r.body.topic.documents[0]).toMatchObject({ id: goodDoc.id, fileName: 'bao-cao.pdf', stage: 'PROPOSAL', kind: 'FILE', version: 1, isLatest: true });
+    expect(r.body.topic.documents[0]).not.toHaveProperty('publicId');
     expect(r.body.topic.closedAt).toBeTruthy();
     expect(r.body.topic.summary).toHaveLength(400);
-    for (const priv of ['id', 'members', 'advisor', 'feedbacks', 'documents']) expect(r.body.topic).not.toHaveProperty(priv);
+    for (const priv of ['id', 'feedbacks']) expect(r.body.topic).not.toHaveProperty(priv);
+
+    const dl = await request(app).post(`/api/repository/R-good/documents/${goodDoc.id}/download-url`).set({ Authorization: `Bearer ${tok.sv}` }).send({});
+    expect(dl.status).toBe(200);
+    expect(dl.body.url).toContain(encodeURIComponent(goodDoc.publicId));
+
+    const dlFail = await request(app).post(`/api/repository/R-fail/documents/${failDoc.id}/download-url`).set({ Authorization: `Bearer ${tok.sv}` }).send({});
+    expect(dlFail.status).toBe(404);
+
     for (const c of ['R-fail', 'R-prog', 'R-noresult', 'khong-co', 'a%20b']) expect((await get('sv', `/${c}`)).status, c).toBe(404);
   });
 });

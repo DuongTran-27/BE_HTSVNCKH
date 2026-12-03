@@ -16,6 +16,7 @@ const LIST_INCLUDE = {
 // Kho chung (§9.2): chỉ chọn trường học thuật công khai nội bộ, không lộ thành viên, GVHD, file, nhận xét hay id nội bộ
 const REPO_SELECT = { code: true, title: true, summary: true, field: { select: { name: true } }, round: { select: { academicYear: true } }, results: { where: { isCurrent: true }, take: 1, select: { result: true } } };
 const REPO_DETAIL_SELECT = {
+  id: true,
   code: true,
   title: true,
   summary: true,
@@ -25,6 +26,16 @@ const REPO_DETAIL_SELECT = {
   faculty: { select: { name: true } },
   field: { select: { name: true } },
   round: { select: { name: true, academicYear: true } },
+  members: { where: { leftAt: null }, orderBy: [{ joinedAt: 'asc' }], select: { role: true, user: { select: { fullName: true } } } },
+  advisings: { where: { endAt: null }, take: 1, select: { lecturer: { select: { fullName: true } } } },
+  processScores: { orderBy: { createdAt: 'desc' }, take: 1, select: { score: true } },
+  councilAssignments: { where: { decidedAt: { not: null }, cancelledAt: null }, orderBy: { decidedAt: 'desc' }, take: 1, select: { finalScore: true } },
+  documents: {
+    where: { status: 'READY' },
+    orderBy: [{ milestone: { order: 'asc' } }, { stage: 'asc' }, { version: 'desc' }],
+    take: 200,
+    select: { id: true, milestoneId: true, stage: true, kind: true, version: true, fileName: true, sizeBytes: true, externalUrl: true, uploadedAt: true, milestone: { select: { name: true } } },
+  },
   results: { where: { isCurrent: true }, take: 1, select: { result: true, createdAt: true } },
   statusHistory: { where: { to: 'CLOSED' }, orderBy: { at: 'desc' }, take: 1, select: { at: true } },
 };
@@ -51,6 +62,7 @@ export const createListRepo = (prisma) => ({
     return { total, rows };
   },
   findRepositoryItem: (where) => prisma.topic.findFirst({ where, select: REPO_DETAIL_SELECT }),
+  findRepositoryDocument: (id, topicId) => prisma.document.findFirst({ where: { id, topicId, status: 'READY' }, select: { id: true, topicId: true, kind: true, publicId: true, fileName: true } }),
   list: async ({ where, orderBy, skip, take }) => {
     const [total, rows] = await prisma.$transaction([
       prisma.topic.count({ where }),
