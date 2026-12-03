@@ -625,7 +625,7 @@ Chỉ đề tài `status = CLOSED` và kết quả hiện hành `∈ {EXCELLENT,
 Query `repositoryQuerySchema`: `academicYear?`, `fieldId?`, `result?` enum `EXCELLENT|GOOD|PASS`, `q?`, `page`, `pageSize`.
 Item – **chỉ đúng các trường FR08**: `{ "code", "title", "summaryExcerpt" (≤ 300 ký tự đầu), "field": { "name" }, "academicYear", "result" }`. Không `id` nội bộ, không thành viên, GVHD, file, nhận xét, điểm tương tự.
 
-**`GET /api/repository/:code`** → `{ "topic": { "code", "title", "summary", "field": { "name" }, "academicYear", "result" } }`. Không thuộc kho → 404.
+**`GET /api/repository/:code`** → `{ "topic": { "code", "title", "summary", "objectives", "keywords", "origin", "faculty": { "name" }, "field": { "name" }, "roundName", "academicYear", "result", "closedAt" } }` (không lộ `id` nội bộ, thành viên, GVHD, file hay nhận xét riêng). Không thuộc kho → 404.
 
 ---
 

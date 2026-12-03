@@ -18,6 +18,18 @@ export const createRepositoryService = ({ repo }) => ({
   async get(code) {
     const t = await repo.findRepositoryItem({ code, ...inRepo() });
     if (!t) throw notFound();
-    return { topic: { ...base(t), summary: t.summary } };
+    const closedAt = t.statusHistory?.[0]?.at ?? t.results[0]?.createdAt ?? null;
+    return {
+      topic: {
+        ...base(t),
+        summary: t.summary,
+        objectives: t.objectives,
+        keywords: t.keywords ?? [],
+        origin: t.origin,
+        faculty: t.faculty ? { name: t.faculty.name } : null,
+        roundName: t.round?.name ?? null,
+        closedAt: closedAt ? closedAt.toISOString() : null,
+      },
+    };
   },
 });

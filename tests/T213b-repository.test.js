@@ -64,11 +64,26 @@ describe('GET /api/repository', () => {
     expect((await get('sv', '?pageSize=1&page=2')).body).toMatchObject({ total: 2, page: 2, pageSize: 1 });
     expect((await get('sv', '?pageSize=1&page=2')).body.items).toHaveLength(1);
   });
-  it('chi tiết theo mã: đủ summary, không lộ trường riêng; ngoài kho 404', async () => {
+  it('chi tiết theo mã: đủ thông tin học thuật (mục tiêu, từ khóa, khoa, đợt, nguồn, ngày nghiệm thu), không lộ id hay trường riêng; ngoài kho 404', async () => {
     const r = await get('admin', '/R-good');
     expect(r.status).toBe(200);
-    expect(Object.keys(r.body.topic).sort()).toEqual(['academicYear', 'code', 'field', 'result', 'summary', 'title']);
+    expect(Object.keys(r.body.topic).sort()).toEqual([
+      'academicYear', 'closedAt', 'code', 'faculty', 'field', 'keywords', 'objectives', 'origin', 'result', 'roundName', 'summary', 'title',
+    ]);
+    expect(r.body.topic).toMatchObject({
+      code: 'R-good',
+      objectives: 'O',
+      keywords: ['học máy'],
+      origin: 'STUDENT',
+      faculty: { name: 'CNTT' },
+      field: { name: 'Trí tuệ nhân tạo' },
+      roundName: 'Đợt',
+      academicYear: '2026-2027',
+      result: 'GOOD',
+    });
+    expect(r.body.topic.closedAt).toBeTruthy();
     expect(r.body.topic.summary).toHaveLength(400);
+    for (const priv of ['id', 'members', 'advisor', 'feedbacks', 'documents']) expect(r.body.topic).not.toHaveProperty(priv);
     for (const c of ['R-fail', 'R-prog', 'R-noresult', 'khong-co', 'a%20b']) expect((await get('sv', `/${c}`)).status, c).toBe(404);
   });
 });

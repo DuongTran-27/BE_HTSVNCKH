@@ -13,8 +13,21 @@ const LIST_INCLUDE = {
   // GĐ7 §6.5: hội đồng của phân công mở (defenseCouncil, chỉ trả cho STAFF)
   councilAssignments: { where: { decidedAt: null, cancelledAt: null }, take: 1, select: { council: { select: { id: true, code: true } } } },
 };
-// Kho chung (§9.2): chỉ chọn đúng trường FR08, không include quan hệ nào khác
+// Kho chung (§9.2): chỉ chọn trường học thuật công khai nội bộ, không lộ thành viên, GVHD, file, nhận xét hay id nội bộ
 const REPO_SELECT = { code: true, title: true, summary: true, field: { select: { name: true } }, round: { select: { academicYear: true } }, results: { where: { isCurrent: true }, take: 1, select: { result: true } } };
+const REPO_DETAIL_SELECT = {
+  code: true,
+  title: true,
+  summary: true,
+  objectives: true,
+  keywords: true,
+  origin: true,
+  faculty: { select: { name: true } },
+  field: { select: { name: true } },
+  round: { select: { name: true, academicYear: true } },
+  results: { where: { isCurrent: true }, take: 1, select: { result: true, createdAt: true } },
+  statusHistory: { where: { to: 'CLOSED' }, orderBy: { at: 'desc' }, take: 1, select: { at: true } },
+};
 const esc = (s) => s.replace(/[\\%_]/g, '\\$&');
 
 export const createListRepo = (prisma) => ({
@@ -37,7 +50,7 @@ export const createListRepo = (prisma) => ({
     ]);
     return { total, rows };
   },
-  findRepositoryItem: (where) => prisma.topic.findFirst({ where, select: REPO_SELECT }),
+  findRepositoryItem: (where) => prisma.topic.findFirst({ where, select: REPO_DETAIL_SELECT }),
   list: async ({ where, orderBy, skip, take }) => {
     const [total, rows] = await prisma.$transaction([
       prisma.topic.count({ where }),
